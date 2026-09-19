@@ -1,19 +1,19 @@
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { AbsoluteFill, Sequence, interpolate, interpolateColors, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { roughCheckmark, roughCircle, variants } from "drawably";
+import { roughArrow, roughCheckmark, roughLine, scribbleFill } from "drawably";
 import {
-  boilIndex, CURSOR, Close, ERROR, Grain, HEADLINE_Y, HEIGHT, HERO, HERO_X, HERO_Y, HeroButton, INK, INK_2, INK_3, INSET, MONO, PAPER, PEN, PEN_FACE, ROUGH, Rise, Rough, SUCCESS, Svg, WIDTH,
-  caption, clamp, headline, lerp, pen, pointAt, ramp, rect, segments,
+  CURSOR, Close, ERROR, Grain, HEADLINE_Y, HEIGHT, HeroToggle, INK, INK_2, INK_3, MONO, PAPER, PEN, PEN_FACE, ROUGH, Rise, Rough, SUCCESS, Svg, TOGGLE, TOGGLE_MID, TOGGLE_X, TOGGLE_Y, WIDTH,
+  caption, clamp, headline, lerp, pen, ramp, rect,
 } from "./lib";
 export { FPS, HEIGHT, WIDTH } from "./lib";
 // shots: [start, length]
 const SHOT = {
-  open: [0, 200],
-  seeds: [200, 190],
-  form: [390, 190],
-  theme: [580, 90],
-  claim: [670, 70],
-  close: [740, 130],
+  open: [0, 184],
+  seeds: [184, 150],
+  composites: [334, 252],
+  theme: [586, 88],
+  claim: [674, 72],
+  close: [746, 130],
 } as const;
 export const DURATION = SHOT.close[0] + SHOT.close[1];
 
@@ -23,32 +23,40 @@ export const DURATION = SHOT.close[0] + SHOT.close[1];
 // dash offset is a fraction of the browser's path length, so the tip is that
 // fraction along the same segments, not a point on the ideal rectangle
 const HERO_SEED = 17;
-const HERO_FRAMES = variants(rect(HERO.w, HERO.h, HERO.r), { ...ROUGH, seed: HERO_SEED }).map(segments);
-const PEN_FROM = 4;
-const PEN_TO = 128;
-const MACRO = 5;
+const PEN_FROM = -52;
+const PEN_TO = 116;
+// the camera pushes out from 2x about the toggle's own centre and never goes
+// tighter: at any closer scale the track crosses the headline band, and a
+// macro chase hides the shape it is drawing
+const PUSH_FROM = 2;
+const PUSH_TO = 132;
+const KNOB_AT = 124;
+const FLIP_AT = 152;
+const FLIP = { damping: 14, stiffness: 160 };
 
 function Open() {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const [, len] = SHOT.open;
-  const draw = pen(frame, PEN_FROM, PEN_TO);
-  const zoom = pen(frame, 14, 146);
-  const s = lerp(MACRO, 1, zoom);
-  const [tx, ty] = pointAt(HERO_FRAMES[boilIndex(frame, fps)], draw);
-  const fx = lerp(HERO_X + tx, WIDTH / 2, zoom);
-  const fy = lerp(HERO_Y + ty, HEIGHT / 2, zoom);
+  const s = lerp(PUSH_FROM, 1, pen(frame, 0, PUSH_TO));
   return (
     <AbsoluteFill>
-      <AbsoluteFill style={{ transform: `translate(${WIDTH / 2 - s * fx}px, ${HEIGHT / 2 - s * fy}px) scale(${s})`, transformOrigin: "0 0" }}>
-        <div style={{ position: "absolute", left: HERO_X, top: HERO_Y, width: HERO.w, height: HERO.h }}>
-          <HeroButton seed={HERO_SEED} draw={draw} label="Continue" labelOpacity={ramp(frame, 118, 134)} />
+      <AbsoluteFill style={{ transform: `scale(${s})`, transformOrigin: `${WIDTH / 2}px ${TOGGLE_MID}px` }}>
+        <div style={{ position: "absolute", left: TOGGLE_X, top: TOGGLE_Y, width: TOGGLE.w, height: TOGGLE.h }}>
+          <HeroToggle
+            seed={HERO_SEED}
+            draw={pen(frame, PEN_FROM, PEN_TO)}
+            knobDraw={pen(frame, KNOB_AT, KNOB_AT + 14)}
+            on={spring({ frame: frame - FLIP_AT, fps, config: FLIP })}
+            label="Boil"
+            labelOpacity={ramp(frame, 126, 142)}
+          />
         </div>
       </AbsoluteFill>
-      <Rise from={142} out={len - 10} style={{ ...headline, top: HEADLINE_Y }}>
-        Same button.
+      <Rise from={-2} dur={2} out={len - 10} dy={0} style={{ ...headline, top: HEADLINE_Y }}>
+        Same toggle.
       </Rise>
-      <Rise from={150} out={len - 10} dy={12} style={{ ...caption, top: HEADLINE_Y + 136 }}>
+      <Rise from={134} out={len - 10} dy={12} style={{ ...caption, top: HEADLINE_Y + 136 }}>
         seed {HERO_SEED}
       </Rise>
     </AbsoluteFill>
@@ -57,41 +65,42 @@ function Open() {
 
 /* ---------- 2. seeds: re-sketch in rhythm, then hover and press ---------- */
 
-const SEEDS = [17, 83, 149, 211, 277];
-const SEED_HOLD = 16;
-const SEED_FADE = 5;
+const SEEDS = [17, 83, 149, 277];
+const SEED_HOLD = 24;
+const SEED_FADE = 6;
 const HOVER_SEED = 331;
-const PRESS_SEED = 397;
-const CURSOR_FROM = 92;
-const HOVER_AT = 118;
-const PRESS_DOWN = 140;
-const PRESS_UP = 148;
+const FLIP_SEED = 397;
+const CURSOR_FROM = 82;
+const HOVER_AT = 106;
+const FLIP_DOWN = 122;
 // macOS arrow, 24px tall
 
 function Seeds() {
   const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
   const [, len] = SHOT.seeds;
   const out = ramp(frame, len - 16, len - 2);
   const glide = ramp(frame, CURSOR_FROM, HOVER_AT);
   const hovered = frame >= HOVER_AT;
-  const pressed = frame >= PRESS_DOWN;
-  const press = interpolate(frame, [PRESS_DOWN, PRESS_DOWN + 3, PRESS_UP, PRESS_UP + 6], [0, 0.03, 0.03, 0], clamp);
-  const seed = pressed ? PRESS_SEED : hovered ? HOVER_SEED : SEEDS[Math.min(SEEDS.length - 1, Math.floor(frame / SEED_HOLD))];
-  // cursor: enters from off-frame bottom-right, lands a third of the way in
-  const cx = lerp(WIDTH + 40, HERO_X + HERO.w * 0.62, glide);
-  const cy = lerp(HEIGHT + 40, HERO_Y + HERO.h * 0.58, glide);
+  const flipped = frame >= FLIP_DOWN;
+  const on = spring({ frame: frame - FLIP_DOWN, fps, config: FLIP });
+  const press = interpolate(frame, [FLIP_DOWN, FLIP_DOWN + 3, FLIP_DOWN + 9, FLIP_DOWN + 16], [0, 0.03, 0.03, 0], clamp);
+  const seed = flipped ? FLIP_SEED : hovered ? HOVER_SEED : SEEDS[Math.min(SEEDS.length - 1, Math.floor(frame / SEED_HOLD))];
+  // cursor: enters from off-frame bottom-right, lands on the knob it flips
+  const cx = lerp(WIDTH + 40, TOGGLE_X + TOGGLE.w * 0.28, glide);
+  const cy = lerp(HEIGHT + 40, TOGGLE_Y + TOGGLE.h * 0.62, glide);
 
   return (
     <>
       <AbsoluteFill style={{ opacity: 1 - out, filter: `blur(${out * 10}px)` }}>
-        <div style={{ position: "absolute", left: HERO_X, top: HERO_Y, width: HERO.w, height: HERO.h, transform: `scale(${1 - press})` }}>
+        <div style={{ position: "absolute", left: TOGGLE_X, top: TOGGLE_Y, width: TOGGLE.w, height: TOGGLE.h, transform: `scale(${1 - press})` }}>
           {SEEDS.map((s, i) => {
             const enter = i === 0 ? 1 : ramp(frame, i * SEED_HOLD, i * SEED_HOLD + SEED_FADE);
             const exit = i === SEEDS.length - 1 ? (hovered ? 1 : 0) : ramp(frame, (i + 1) * SEED_HOLD, (i + 1) * SEED_HOLD + SEED_FADE);
-            return <HeroButton key={s} seed={s} label="Continue" opacity={enter * (1 - exit)} />;
+            return <HeroToggle key={s} seed={s} label="Boil" opacity={enter * (1 - exit)} />;
           })}
-          {hovered && !pressed && <HeroButton seed={HOVER_SEED} label="Continue" />}
-          {pressed && <HeroButton seed={PRESS_SEED} label="Continue" />}
+          {hovered && !flipped && <HeroToggle seed={HOVER_SEED} label="Boil" />}
+          {flipped && <HeroToggle seed={FLIP_SEED} label="Boil" on={on} />}
         </div>
 
         <svg width="16" height="25" viewBox="0 0 16 25" style={{ position: "absolute", left: cx, top: cy, overflow: "visible", transform: "scale(1.5)", transformOrigin: "0 0", opacity: glide > 0 ? 1 : 0 }}>
@@ -102,114 +111,333 @@ function Seeds() {
           Never the same twice.
         </Rise>
         <Rise from={0} dur={1} out={len - 16} dy={0} style={{ ...caption, top: HEADLINE_Y + 136 }}>
-          {pressed ? "press · " : hovered ? "hover · " : ""}seed {seed}
+          {flipped ? "on · " : hovered ? "hover · " : ""}seed {seed}
         </Rise>
       </AbsoluteFill>
     </>
   );
 }
 
-/* ---------- 3. form: real controls doing real things ---------- */
+/* ---------- 3. composites: eight pieces, one beat each ---------- */
 
-const CARD = { x: 570, y: 220, w: 780, h: 536, pad: 56 };
-const FIELD_W = CARD.w - CARD.pad * 2;
-const TYPED = "jane@example.com";
-const TYPE_AT = 62;
-const TYPE_EVERY = 2;
-const CHECK_AT = 100;
-const TOGGLE_AT = 112;
-const PRESS_AT = 128;
-const DONE_AT = 136;
+const CX = WIDTH / 2;
+const CY = 420;
+// a beat per piece: a static hold longer than ~0.7 s reads as dead
+const PIECE_HOLD = 28;
+const PIECE_FADE = 5;
+const PIECE_DRAW = 11;
+const draws = (f: number, from = 2, dur = PIECE_DRAW) => pen(f, from, from + dur);
 
-const label: CSSProperties = {
+const penText = (size: number, color = INK): CSSProperties => ({
   position: "absolute",
-  color: INK,
+  color,
   fontFamily: PEN_FACE,
-  fontSize: 26,
+  fontSize: size,
   lineHeight: 1,
-};
-const FORM_BUTTON_H = 60;
+  whiteSpace: "nowrap",
+});
+// the label sits in the box the chrome is drawn around, as the real control does
+const boxed = (x: number, y: number, w: number, h: number): CSSProperties => ({
+  left: x,
+  top: y,
+  width: w,
+  height: h,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+});
+const rowed = (x: number, y: number, h: number): CSSProperties => ({
+  left: x,
+  top: y,
+  height: h,
+  display: "flex",
+  alignItems: "center",
+});
+// drawablyKbd draws keys with a steadier hand than prose (KBD_ROUGHNESS)
+const KBD_ROUGH = { roughness: ROUGH.roughness * 0.6, boil: ROUGH.boil };
 
-function Form() {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const [, len] = SHOT.form;
-  const enter = (i: number) => pen(frame, 8 + i * 7, 26 + i * 7);
-  const fade = (i: number) => ramp(frame, 16 + i * 7, 28 + i * 7);
-  const out = ramp(frame, len - 14, len - 2);
-  const typed = TYPED.slice(0, Math.max(0, Math.floor((frame - TYPE_AT) / TYPE_EVERY)));
-  const caret = frame >= TYPE_AT - 20 && Math.floor(frame / 15) % 2 === 0;
-  const knob = spring({ frame: frame - TOGGLE_AT, fps, config: { damping: 14, stiffness: 160 } });
-  const press = interpolate(frame, [PRESS_AT, PRESS_AT + 3, PRESS_AT + 9], [0, 0.03, 0], clamp);
-  const done = ramp(frame, DONE_AT, DONE_AT + 8);
-  const buttonColor = interpolateColors(done, [0, 1], [PEN, SUCCESS]);
+const TABS = ["Write", "Sketch", "Ship"];
+const TAB_W = 240;
+const TAB_UNDERLINE = 156;
+const TAB_ACTIVE = 1;
 
-  const x = CARD.x + CARD.pad;
-  const rows = { input: CARD.y + 150, check: CARD.y + 262, toggle: CARD.y + 338, button: CARD.y + 432 };
+const CHIPS = [
+  { label: "pen", w: 250 },
+  { label: "ink", w: 235, on: true },
+  { label: "paper", w: 310 },
+];
+const CHIP_H = 88;
+const CHIP_GAP = 26;
+const CHIP_BOX = 44;
+const CHIP_PAD = 20;
 
-  return (
-    <>
-      <AbsoluteFill style={{ opacity: 1 - out, filter: `blur(${out * 10}px)`, transform: `scale(${1 + out * 0.04})` }}>
-        <Svg x={CARD.x} y={CARD.y} w={CARD.w} h={CARD.h}>
-          <Rough gen={rect(CARD.w, CARD.h, 14)} seed={901} draw={enter(0)} width={3} />
-        </Svg>
-        <div style={{ ...label, left: x, top: CARD.y + 40, fontSize: 32, opacity: fade(0) }}>Create account</div>
+const TIP = { w: 300, h: 92 };
+const TARGET = { w: 280, h: 92 };
 
-        {/* badge: outline, sharp corners */}
-        <Svg x={CARD.x + CARD.w - CARD.pad - 78} y={CARD.y + 40} w={78} h={30}>
-          <Rough gen={rect(78, 30, 2)} seed={934} draw={enter(4)} width={2.5} />
-        </Svg>
-        <div style={{ position: "absolute", left: CARD.x + CARD.w - CARD.pad - 78, top: CARD.y + 40, width: 78, height: 30, display: "grid", placeItems: "center", color: PEN, fontFamily: PEN_FACE, fontSize: 18, opacity: fade(4) }}>
-          beta
-        </div>
+const ALERT = { w: 1040, h: 116 };
+const TAG = { w: 110, h: 48 };
+const ALERT_PAD = 26;
 
-        {/* input */}
-        <div style={{ ...label, left: x, top: rows.input - 36, fontSize: 18, color: INK_2, opacity: fade(1) }}>Email</div>
-        <Svg x={x} y={rows.input} w={FIELD_W} h={64}>
-          <Rough gen={rect(FIELD_W, 64, 6)} seed={911} draw={enter(1)} />
-        </Svg>
-        <div style={{ position: "absolute", left: x + 22, top: rows.input, height: 64, display: "flex", alignItems: "center", color: INK, fontFamily: PEN_FACE, fontSize: 26, opacity: fade(1) }}>
-          <span style={{ color: typed ? INK : INK_3 }}>{typed || "you@example.com"}</span>
-          <span style={{ width: 2, height: 30, marginLeft: 2, background: INK, opacity: caret ? 1 : 0 }} />
-        </div>
+const STEPS = ["Pick a seed", "Sketch the chrome", "Ship the page"];
+const STEP_ROW = 92;
 
-        {/* checkbox */}
-        <Svg x={x} y={rows.check} w={36} h={36}>
-          <Rough gen={rect(36, 36, 5)} seed={921} draw={enter(2)} />
-          <Rough gen={(o) => roughCheckmark(36 * 0.24, 36 * 0.2, 36 * 0.52, 36 * 0.5, o)} seed={922} draw={pen(frame, CHECK_AT, CHECK_AT + 9)} width={3.5} />
-        </Svg>
-        <div style={{ ...label, left: x + 56, top: rows.check + 6, opacity: fade(2) }}>Remember me</div>
+const KEYS = [
+  { label: "Ctrl", w: 190 },
+  { label: "K", w: 120 },
+];
+const KEY_H = 88;
+const KEY_GAP = 22;
 
-        {/* toggle */}
-        <Svg x={x} y={rows.toggle} w={76} h={40}>
-          <Rough gen={rect(76, 40, (40 - 2 * INSET) / 2)} seed={925} draw={enter(3)} />
-          <g transform={`translate(${lerp(0, 36, knob)} 0)`}>
-            <Rough gen={(o) => roughCircle(20, 20, 20 - INSET - 3, o)} seed={926} fill={PEN} width={4} opacity={fade(3)} />
-          </g>
-        </Svg>
-        <div style={{ ...label, left: x + 96, top: rows.toggle + 8, opacity: fade(3) }}>Email me updates</div>
+const QUOTE_W = 900;
+const QUOTE_H = 76;
 
-        {/* button: both states own the whole box so the swap moves nothing */}
-        <div style={{ position: "absolute", left: x, top: rows.button, width: FIELD_W, height: FORM_BUTTON_H, transform: `scale(${1 - press})` }}>
-          <Svg x={0} y={0} w={FIELD_W} h={FORM_BUTTON_H}>
-            <Rough gen={rect(FIELD_W, FORM_BUTTON_H, 10)} seed={941} draw={enter(4)} color={buttonColor} width={3.5} />
+const PAGES = 5;
+const PAGE_W = 116;
+const PAGE_GAP = 18;
+const PAGE_CURRENT = 1;
+
+const PIECES: { api: string; scale?: number; render: (f: number) => ReactNode }[] = [
+  {
+    api: "drawablyTabs",
+    scale: 1.35,
+    render: (f) => {
+      const x = CX - (TAB_W * TABS.length) / 2;
+      return (
+        <>
+          {TABS.map((t, i) => (
+            <div key={t} style={{ ...penText(58, i === TAB_ACTIVE ? INK : INK_3), ...boxed(x + i * TAB_W, CY, TAB_W, 82) }}>
+              {t}
+            </div>
+          ))}
+          <Svg x={x + TAB_ACTIVE * TAB_W + (TAB_W - TAB_UNDERLINE) / 2} y={CY + 88} w={TAB_UNDERLINE} h={12}>
+            <Rough gen={(o) => roughLine(0, 6, TAB_UNDERLINE, 6, o)} seed={701} draw={draws(f)} width={4} />
           </Svg>
-          <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: PEN, fontFamily: PEN_FACE, fontSize: 28, opacity: fade(4) * (1 - done), filter: `blur(${done * 6}px)` }}>
-            Continue
-          </div>
-          <div style={{ position: "absolute", inset: 0, display: "flex", gap: 12, alignItems: "center", justifyContent: "center", color: SUCCESS, fontFamily: PEN_FACE, fontSize: 28, opacity: done, filter: `blur(${(1 - done) * 6}px)` }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" style={{ overflow: "visible", flex: "none" }}>
-              <Rough gen={(o) => roughCheckmark(2, 4, 20, 16, o)} seed={942} draw={pen(frame, DONE_AT + 2, DONE_AT + 10)} color={SUCCESS} width={3.5} />
-            </svg>
-            <span>Account created</span>
-          </div>
-        </div>
+        </>
+      );
+    },
+  },
+  {
+    api: "drawablyChip",
+    scale: 1.15,
+    render: (f) => {
+      const total = CHIPS.reduce((w, c) => w + c.w, 0) + CHIP_GAP * (CHIPS.length - 1);
+      let x = CX - total / 2;
+      const boxY = (CHIP_H - CHIP_BOX) / 2;
+      return (
+        <>
+          {CHIPS.map((c, i) => {
+            const left = x;
+            x += c.w + CHIP_GAP;
+            return (
+              <Fragment key={c.label}>
+                <Svg x={left} y={CY} w={c.w} h={CHIP_H}>
+                  <Rough gen={rect(c.w, CHIP_H, 2)} seed={710 + i} draw={draws(f, 2 + i * 3)} width={3} />
+                  <g transform={`translate(${CHIP_PAD} ${boxY})`}>
+                    <Rough gen={rect(CHIP_BOX, CHIP_BOX, 5)} seed={715 + i} draw={draws(f, 4 + i * 3)} width={3} />
+                    {c.on && (
+                      <Rough
+                        gen={(o) => roughCheckmark(CHIP_BOX * 0.24, CHIP_BOX * 0.2, CHIP_BOX * 0.52, CHIP_BOX * 0.5, o)}
+                        seed={719}
+                        draw={pen(f, 15, 23)}
+                        width={3.5}
+                      />
+                    )}
+                  </g>
+                </Svg>
+                <div style={{ ...penText(42), ...rowed(left + CHIP_PAD + CHIP_BOX + 16, CY, CHIP_H) }}>{c.label}</div>
+              </Fragment>
+            );
+          })}
+        </>
+      );
+    },
+  },
+  {
+    api: "drawablyTooltip",
+    scale: 1.35,
+    render: (f) => {
+      const tipX = CX - TIP.w / 2 - 180;
+      const tipY = CY - 70;
+      const tgtX = CX - TARGET.w / 2 + 180;
+      const tgtY = CY + 120;
+      return (
+        <>
+          <Svg x={tipX} y={tipY} w={TIP.w} h={TIP.h}>
+            <Rough gen={rect(TIP.w, TIP.h, 10)} seed={720} draw={draws(f)} width={3} />
+          </Svg>
+          <div style={{ ...penText(44), ...boxed(tipX, tipY, TIP.w, TIP.h) }}>undo</div>
+          <Svg x={0} y={0} w={WIDTH} h={HEIGHT}>
+            <Rough
+              gen={(o) => roughArrow(tipX + TIP.w - 40, tipY + TIP.h + 6, tgtX + 50, tgtY - 12, o)}
+              seed={721}
+              draw={draws(f, 9, 10)}
+              width={3}
+            />
+          </Svg>
+          <Svg x={tgtX} y={tgtY} w={TARGET.w} h={TARGET.h}>
+            <Rough gen={rect(TARGET.w, TARGET.h, 10)} seed={722} draw={draws(f, 5)} width={3.5} />
+          </Svg>
+          <div style={{ ...penText(42, PEN), ...boxed(tgtX, tgtY, TARGET.w, TARGET.h) }}>Delete</div>
+        </>
+      );
+    },
+  },
+  {
+    api: "drawablyAlert",
+    render: (f) => {
+      const x = CX - ALERT.w / 2;
+      const tagY = (ALERT.h - TAG.h) / 2;
+      return (
+        <>
+          <Svg x={x} y={CY} w={ALERT.w} h={ALERT.h}>
+            <Rough gen={rect(ALERT.w, ALERT.h, 10)} seed={730} draw={draws(f)} width={3} />
+            <g transform={`translate(${ALERT_PAD} ${tagY})`}>
+              <Rough gen={rect(TAG.w, TAG.h, 2)} seed={731} draw={draws(f, 8)} width={2.5} />
+            </g>
+          </Svg>
+          <div style={{ ...penText(32, PEN), ...boxed(x + ALERT_PAD, CY + tagY, TAG.w, TAG.h) }}>new</div>
+          <div style={{ ...penText(44), ...rowed(x + ALERT_PAD + TAG.w + 24, CY, ALERT.h) }}>Eight composites landed in 0.4</div>
+        </>
+      );
+    },
+  },
+  {
+    api: "drawablySteps",
+    scale: 1.5,
+    render: (f) => {
+      const x = CX - 260;
+      const y = CY - STEP_ROW;
+      return (
+        <>
+          {STEPS.map((s, i) => (
+            <Fragment key={s}>
+              <Svg x={x - 66} y={y + i * STEP_ROW + 12} w={38} h={38}>
+                <Rough gen={(o) => roughCheckmark(0, 4, 30, 26, o)} seed={740 + i} draw={draws(f, 2 + i * 6, 10)} width={3.5} />
+              </Svg>
+              <div style={{ ...penText(56), left: x, top: y + i * STEP_ROW }}>{s}</div>
+            </Fragment>
+          ))}
+        </>
+      );
+    },
+  },
+  {
+    api: "drawablyKbd",
+    render: (f) => {
+      const keys = KEYS.reduce((w, k) => w + k.w, 0) + KEY_GAP * (KEYS.length - 1);
+      const lead = 200;
+      const tail = 330;
+      let x = CX - (lead + keys + tail + 56) / 2;
+      const leadX = x;
+      x += lead + 28;
+      const keyX = x;
+      x += keys + 28;
+      return (
+        <>
+          <div style={{ ...penText(48, INK_2), ...rowed(leadX, CY, KEY_H) }}>Press</div>
+          {KEYS.map((k, i) => {
+            const left = keyX + (i === 0 ? 0 : KEYS[0].w + KEY_GAP);
+            return (
+              <Fragment key={k.label}>
+                <Svg x={left} y={CY} w={k.w} h={KEY_H}>
+                  <Rough gen={rect(k.w, KEY_H, 2)} seed={750 + i} draw={draws(f, 2 + i * 4)} width={3} rough={KBD_ROUGH} />
+                </Svg>
+                <div style={{ position: "absolute", color: INK, fontFamily: MONO, fontSize: 40, ...boxed(left, CY, k.w, KEY_H) }}>
+                  {k.label}
+                </div>
+              </Fragment>
+            );
+          })}
+          <div style={{ ...penText(48, INK_2), ...rowed(x, CY, KEY_H) }}>to re-sketch</div>
+        </>
+      );
+    },
+  },
+  {
+    api: "drawablyQuote",
+    render: (f) => {
+      const x = CX - QUOTE_W / 2;
+      return (
+        <>
+          <Svg x={x} y={CY} w={QUOTE_W} h={QUOTE_H}>
+            <Rough gen={(o) => scribbleFill(0, 0, QUOTE_W, QUOTE_H, o)} seed={760} draw={draws(f, 2, 14)} width={9} opacity={0.28} />
+          </Svg>
+          <div style={{ ...penText(56), ...rowed(x + 12, CY, QUOTE_H) }}>Never the same sketch twice.</div>
+          <Svg x={x} y={CY + QUOTE_H + 46} w={QUOTE_W} h={10}>
+            <Rough gen={(o) => roughLine(0, 5, QUOTE_W, 5, o)} seed={761} draw={draws(f, 11, 10)} width={2.5} />
+          </Svg>
+          <div style={{ ...penText(34, INK_2), left: x, top: CY + QUOTE_H + 72 }}>drawably 0.4</div>
+        </>
+      );
+    },
+  },
+  {
+    api: "drawablyPager",
+    scale: 1.4,
+    render: (f) => {
+      const total = PAGES * PAGE_W + PAGE_GAP * (PAGES - 1);
+      const x0 = CX - total / 2;
+      return (
+        <>
+          {Array.from({ length: PAGES }, (_, i) => {
+            const left = x0 + i * (PAGE_W + PAGE_GAP);
+            const current = i === PAGE_CURRENT;
+            return (
+              <Fragment key={i}>
+                <Svg x={left} y={CY} w={PAGE_W} h={PAGE_W}>
+                  {current && <Rough gen={rect(PAGE_W, PAGE_W, 8)} seed={770} draw={draws(f, 7, 10)} fill={PEN} width={4} />}
+                  <Rough gen={rect(PAGE_W, PAGE_W, 8)} seed={771 + i} draw={draws(f, 2 + i * 2)} width={3} />
+                </Svg>
+                <div style={{ ...penText(46, current ? PAPER : INK), ...boxed(left, CY, PAGE_W, PAGE_W) }}>{i + 1}</div>
+              </Fragment>
+            );
+          })}
+        </>
+      );
+    },
+  },
+];
 
-        <Rise from={26} out={len - 14} style={{ ...headline, top: 838, fontSize: 88 }}>
-          Real elements. Fake chrome.
-        </Rise>
-      </AbsoluteFill>
-    </>
+function Composites() {
+  const frame = useCurrentFrame();
+  const [, len] = SHOT.composites;
+  const out = ramp(frame, len - 16, len - 2);
+  const showing = Math.min(PIECES.length - 1, Math.floor(frame / PIECE_HOLD));
+  return (
+    <AbsoluteFill style={{ opacity: 1 - out, filter: `blur(${out * 10}px)` }}>
+      {PIECES.map((p, i) => {
+        const start = i * PIECE_HOLD;
+        const enter = ramp(frame, start, start + PIECE_FADE);
+        const exit = i === PIECES.length - 1 ? 0 : ramp(frame, start + PIECE_HOLD, start + PIECE_HOLD + PIECE_FADE);
+        const v = enter * (1 - exit);
+        if (v <= 0) return null;
+        return (
+          <div
+            key={p.api}
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: v,
+              filter: `blur(${(1 - v) * 8}px)`,
+              transform: `scale(${p.scale ?? 1})`,
+              transformOrigin: `${CX}px ${CY + 50}px`,
+            }}
+          >
+            {p.render(frame - start)}
+          </div>
+        );
+      })}
+      <Rise from={4} out={len - 16} style={{ ...headline, top: HEADLINE_Y }}>
+        Eight new composites.
+      </Rise>
+      <div style={{ ...caption, position: "absolute", top: HEADLINE_Y + 136, textTransform: "none", letterSpacing: "0.06em" }}>
+        {PIECES.map((p, i) => (
+          <span key={p.api} style={{ position: "absolute", left: 0, right: 0, opacity: i === showing ? 1 : 0 }}>
+            {p.api}
+          </span>
+        ))}
+      </div>
+    </AbsoluteFill>
   );
 }
 
@@ -222,7 +450,7 @@ const INKS: [string, string][] = [
   [INK, "--drawably-stroke: #18181b"],
 ];
 const INK_AT = 18;
-const INK_HOLD = 16;
+const INK_HOLD = 18;
 const INK_FADE = 6;
 
 function Theme() {
@@ -238,10 +466,10 @@ function Theme() {
   return (
     <>
       <AbsoluteFill style={{ opacity: enter * (1 - out), filter: `blur(${(1 - enter * (1 - out)) * 10}px)` }}>
-        <div style={{ position: "absolute", left: HERO_X, top: HERO_Y - 40, width: HERO.w, height: HERO.h, transform: `translateY(${(1 - enter) * 28}px)` }}>
-          <HeroButton seed={149} color={color} label="Continue" />
+        <div style={{ position: "absolute", left: TOGGLE_X, top: TOGGLE_Y, width: TOGGLE.w, height: TOGGLE.h, transform: `translateY(${(1 - enter) * 28}px)` }}>
+          <HeroToggle seed={149} color={color} label="Boil" on={1} />
         </div>
-        <div style={{ position: "absolute", left: 0, right: 0, top: HERO_Y + HERO.h + 22, textAlign: "center", color: INK_2, fontFamily: MONO, fontSize: 26, letterSpacing: "0.02em" }}>
+        <div style={{ position: "absolute", left: 0, right: 0, top: TOGGLE_Y + TOGGLE.h + 22, textAlign: "center", color: INK_2, fontFamily: MONO, fontSize: 26, letterSpacing: "0.02em" }}>
           {INKS.map(([, text], i) => (
             <span key={text} style={{ position: "absolute", left: 0, right: 0, opacity: i === which ? 1 : 0 }}>
               {text}
@@ -258,7 +486,7 @@ function Theme() {
 
 /* ---------- 5. claim ---------- */
 
-const CLAIMS = ["~7 KB gzipped.", "Zero dependencies.", "Real HTML."];
+const CLAIMS = ["~9 KB gzipped.", "Zero dependencies.", "Real HTML."];
 
 function Claim() {
   const [, len] = SHOT.claim;
@@ -284,8 +512,8 @@ export function DrawablyPromo() {
       <Sequence from={SHOT.seeds[0]} durationInFrames={SHOT.seeds[1]} name="seeds">
         <Seeds />
       </Sequence>
-      <Sequence from={SHOT.form[0]} durationInFrames={SHOT.form[1]} name="form">
-        <Form />
+      <Sequence from={SHOT.composites[0]} durationInFrames={SHOT.composites[1]} name="composites">
+        <Composites />
       </Sequence>
       <Sequence from={SHOT.theme[0]} durationInFrames={SHOT.theme[1]} name="theme">
         <Theme />

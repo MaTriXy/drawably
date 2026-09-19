@@ -171,9 +171,18 @@ export function Grain() {
   );
 }
 
-export function HeroButton({
+// the library's toggle at ~4.2x: a 76x40 track, a 14 r knob, 36 of travel
+export const TOGGLE = { w: 560, h: 294, stroke: 5, knob: 103, travel: 266, gap: 34 };
+export const TOGGLE_X = (WIDTH - TOGGLE.w) / 2;
+export const TOGGLE_MID = 430;
+export const TOGGLE_Y = TOGGLE_MID - TOGGLE.h / 2;
+export const toggleTrack = rect(TOGGLE.w, TOGGLE.h, (TOGGLE.h - 2 * INSET) / 2);
+
+export function HeroToggle({
   seed,
   draw = 1,
+  knobDraw = 1,
+  on = 0,
   color = PEN,
   label,
   labelOpacity = 1,
@@ -181,36 +190,50 @@ export function HeroButton({
 }: {
   seed: number;
   draw?: number;
+  knobDraw?: number;
+  on?: number;
   color?: string;
-  label: string;
+  label?: string;
   labelOpacity?: number;
   opacity?: number;
 }) {
   return (
     <div style={{ position: "absolute", inset: 0, opacity }}>
-      <Svg x={0} y={0} w={HERO.w} h={HERO.h}>
-        <Rough gen={rect(HERO.w, HERO.h, HERO.r)} seed={seed} draw={draw} color={color} width={HERO.stroke} />
+      <Svg x={0} y={0} w={TOGGLE.w} h={TOGGLE.h}>
+        <Rough gen={toggleTrack} seed={seed} draw={draw} color={color} width={TOGGLE.stroke} />
+        <g transform={`translate(${on * TOGGLE.travel} 0)`}>
+          <Rough
+            gen={(o) => roughCircle(TOGGLE.h / 2, TOGGLE.h / 2, TOGGLE.knob, o)}
+            seed={seed + 1}
+            draw={knobDraw}
+            color={color}
+            fill={color}
+            width={TOGGLE.stroke}
+          />
+        </g>
       </Svg>
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          display: "grid",
-          placeItems: "center",
-          color,
-          fontFamily: PEN_FACE,
-          fontSize: 38,
-          opacity: labelOpacity,
-        }}
-      >
-        {label}
-      </div>
+      {label && (
+        <div
+          style={{
+            position: "absolute",
+            right: TOGGLE.w + TOGGLE.gap,
+            top: 0,
+            height: TOGGLE.h,
+            display: "flex",
+            alignItems: "center",
+            color: INK,
+            fontFamily: PEN_FACE,
+            fontSize: 76,
+            opacity: labelOpacity,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {label}
+        </div>
+      )}
     </div>
   );
 }
-
-export const HERO_X = (WIDTH - HERO.w) / 2;
-export const HERO_Y = (HEIGHT - HERO.h) / 2;
 export const HEADLINE_Y = 760;
 export const CURSOR = "M0 0 L0 20.5 L5 15.8 L8.6 24 L11.6 22.7 L8 14.6 L14.8 14.6 Z";
 export type Pt = [number, number];
@@ -259,7 +282,7 @@ export function pointAtLength(segs: Seg[], length: number): Pt {
   return segs[segs.length - 1].at(1);
 }
 
-/* ---------- 6. close: the wordmark writes itself ---------- */
+/* ---------- 7. close: the wordmark writes itself ---------- */
 
 // the site's pen-lettered wordmark on a 100-unit grid: monoline lowercase,
 // baseline 100, one stroke per pen lift so the film can draw them in order
